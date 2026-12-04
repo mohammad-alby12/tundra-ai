@@ -28,6 +28,7 @@ export default function Home() {
   const [authBusy,setAuthBusy] = useState<''|'email'|'google'>('');
   const [authMsg,setAuthMsg] = useState<{type:'error'|'ok';text:string}|null>(null);
   const [showPw,setShowPw] = useState(false);
+  const [toolBusy,setToolBusy] = useState(false);
   const [toast,setToast] = useState('');
   const [history,setHistory] = useState<Msg[][]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -55,12 +56,13 @@ export default function Home() {
     catch(e:any){notify(e.message||'Upload gagal');}
   }
   async function runTool() {
-    setToolResult(null);
+    setToolResult(null); setToolBusy(true);
     try {
       if(modal==='security') { const r=await fetch(`${API}/api/security/check-url`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:toolInput})}); const d=await r.json(); if(!r.ok) throw new Error(d.error); setToolResult(d); }
       if(modal==='image') { const r=await fetch(`${API}/api/images/generate`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:toolInput})}); const d=await r.json(); if(!r.ok) throw new Error(d.error); setToolResult(d); }
       if(modal==='remove') { const f=fileRef.current?.files?.[0]; if(!f) throw new Error('Pilih gambar terlebih dahulu'); const fd=new FormData(); fd.append('image',f); const r=await fetch(`${API}/api/images/remove-background`,{method:'POST',body:fd}); if(!r.ok) throw new Error((await r.json()).error); const blob=await r.blob(); setToolResult({image:URL.createObjectURL(blob)}); }
     } catch(e:any){setToolResult({error:e.message});}
+    finally{setToolBusy(false);}
   }
   function openAuth(mode:'login'|'signup'='login'){ setAuthMode(mode); setAuthMsg(null); setShowPw(false); setModal('auth'); }
   async function authAction(e?:React.FormEvent){
@@ -121,16 +123,17 @@ export default function Home() {
       </div>
       <div className="composer-wrap">
         {files.length>0&&<div className="file-chips">{files.map((f,i)=><span key={i}><FileArchive size={13}/>{f.name}<button onClick={()=>setFiles(v=>v.filter((_,j)=>j!==i))}><X size={12}/></button></span>)}</div>}
+        <div className="mode-row" aria-live="polite"><span className={`mode-pill ${web?'on':'off'}`}><i/>Web search {web?'aktif':'mati'}</span><span className={`mode-pill ${deep?'on':'off'}`}><i/>Deep thinking {deep?'aktif':'mati'}</span></div>
         <div className="composer">
           <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}} placeholder={`Message ${active.name}...`} rows={2}/>
           <div className="composer-bottom"><div className="tools">
-            <button className="tool-btn" onClick={()=>fileRef.current?.click()} title="Attach files"><Paperclip size={17}/></button><input ref={fileRef} hidden type="file" multiple onChange={e=>upload(e.target.files)}/><input ref={folderRef} hidden type="file" multiple {...({webkitdirectory:''} as any)} onChange={e=>upload(e.target.files)}/>
-            <button className="tool-btn" onClick={()=>folderRef.current?.click()} title="Upload folder"><FileArchive size={17}/></button>
-            <button className={`tool-btn ${web?'selected':''}`} onClick={()=>setWeb(!web)} title="Web search"><Globe size={17}/></button>
-            <button className={`tool-btn ${deep?'selected':''}`} onClick={()=>setDeep(!deep)} title="Deep thinking"><BrainCircuit size={17}/></button>
-            <button className="tool-btn" onClick={()=>setModal('image')} title="Generate image"><ImageIcon size={17}/></button>
-            <button className="tool-btn" onClick={()=>setModal('remove')} title="Remove background"><Trash2 size={17}/></button>
-            <button className="tool-btn" onClick={()=>setModal('security')} title="Check phishing"><ShieldCheck size={17}/></button>
+            <button className="tool-btn" onClick={()=>{notify('Pilih file untuk dilampirkan');fileRef.current?.click();}} title="Lampirkan file"><Paperclip size={17}/></button><input ref={fileRef} hidden type="file" multiple onChange={e=>upload(e.target.files)}/><input ref={folderRef} hidden type="file" multiple {...({webkitdirectory:''} as any)} onChange={e=>upload(e.target.files)}/>
+            <button className="tool-btn" onClick={()=>{notify('Pilih folder untuk diunggah');folderRef.current?.click();}} title="Unggah folder"><FileArchive size={17}/></button>
+            <button className={`tool-btn ${web?'selected':''}`} onClick={()=>{const v=!web;setWeb(v);notify(v?'Web search aktif':'Web search mati');}} title={web?'Web search aktif':'Web search mati'}><Globe size={17}/></button>
+            <button className={`tool-btn ${deep?'selected':''}`} onClick={()=>{const v=!deep;setDeep(v);notify(v?'Deep thinking aktif':'Deep thinking mati');}} title={deep?'Deep thinking aktif':'Deep thinking mati'}><BrainCircuit size={17}/></button>
+            <button className="tool-btn" onClick={()=>{notify('Image generator dibuka');setModal('image');}} title="Buat gambar"><ImageIcon size={17}/></button>
+            <button className="tool-btn" onClick={()=>{notify('Penghapus background dibuka');setModal('remove');}} title="Hapus background"><Trash2 size={17}/></button>
+            <button className="tool-btn" onClick={()=>{notify('Cek keamanan link dibuka');setModal('security');}} title="Cek keamanan link"><ShieldCheck size={17}/></button>
             <select className="effort-select" value={effort} onChange={e=>setEffort(e.target.value)}><option value="low">Low effort</option><option value="medium">Medium effort</option><option value="high">High effort</option><option value="maximum">Max effort</option></select>
           </div><button className="send-btn" disabled={!prompt.trim()||busy} onClick={()=>send()}><ArrowUp size={19}/></button></div>
         </div><div className="disclaimer">TUNDRA AI can make mistakes. Verify important information.</div>
@@ -155,7 +158,7 @@ export default function Home() {
         <p className="auth-switch">{authMode==='login'?'Belum punya akun?':'Sudah punya akun?'} <button type="button" onClick={()=>{setAuthMode(authMode==='login'?'signup':'login');setAuthMsg(null);}}>{authMode==='login'?'Daftar':'Masuk'}</button></p>
       </form>
       :modal==='preview'?<div className="modal-content"><input placeholder="https://example.com" value={toolInput} onChange={e=>setToolInput(e.target.value)}/><p className="helper">Some websites block embedding. Only preview sites you trust.</p><button className="primary-action" onClick={()=>setToolResult({preview:true})}>Load preview</button>{toolResult?.preview&&<iframe className="preview-frame" sandbox="allow-scripts allow-forms allow-same-origin" src={toolInput.startsWith('https://')||toolInput.startsWith('http://')?toolInput:undefined} title="Website preview"/>}</div>
-      :<div className="modal-content">{modal==='remove'?<input type="file" accept="image/*" ref={fileRef}/>:<input placeholder={modal==='image'?'Describe the image you want to create':'Paste URL to check'} value={toolInput} onChange={e=>setToolInput(e.target.value)}/>}<button className="primary-action" onClick={runTool}>{modal==='image'?'Generate image':modal==='remove'?'Remove background':'Check URL'}</button>{toolResult&&<div className="tool-result">{toolResult.error?<p className="error">{toolResult.error}</p>:toolResult.image?<img src={toolResult.image} alt="Tool output"/>:toolResult.verdict?<><b className={toolResult.safe?'safe':'unsafe'}>{toolResult.safe?'No known threat detected':'Potential threat detected'}</b><p>{toolResult.note}</p></>:null}</div>}</div>}
+      :<div className="modal-content">{modal==='remove'?<input type="file" accept="image/*" ref={fileRef}/>:<input placeholder={modal==='image'?'Describe the image you want to create':'Paste URL to check'} value={toolInput} onChange={e=>setToolInput(e.target.value)}/>}<button className="primary-action" disabled={toolBusy} onClick={runTool}>{toolBusy?(modal==='image'?'Membuat gambar… (bisa 10-30 detik)':'Memproses…'):modal==='image'?'Generate image':modal==='remove'?'Remove background':'Check URL'}</button>{toolResult&&<div className="tool-result">{toolResult.error?<p className="error">{toolResult.error}</p>:toolResult.image?<><img src={toolResult.image} alt="Tool output"/><a className="dl-link" href={toolResult.image} download="tundra-image.png">Download gambar</a></>:toolResult.verdict?<><b className={toolResult.safe?'safe':'unsafe'}>{toolResult.safe?'No known threat detected':'Potential threat detected'}</b><p>{toolResult.note}</p></>:null}</div>}</div>}
     </div></div>}
     {toast&&<div className="toast">{toast}</div>}
   </main>;
