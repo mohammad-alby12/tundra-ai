@@ -49,3 +49,9 @@
 .auth-switch{margin:0;font-size:13px;color:#7b808a}
 .auth-switch button{border:0;background:transparent;color:#17191d;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:3px;padding:0}
 .spin{animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.mode-row{display:flex;gap:8px;margin:0 0 8px;flex-wrap:wrap}
+.mode-pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid #e3e5e9;background:#fff;color:#8b909a}
+.mode-pill i{width:7px;height:7px;border-radius:50%;background:#c4c8cf}
+.mode-pill.on{color:#157347;background:#eaf7f0;border-color:#bfe5cf}.mode-pill.on i{background:#22a867}
+.tool-result img{max-width:100%;border-radius:10px;display:block}
+.dl-link{display:inline-block;margin-top:8px;font-size:12px;font-weight:600;color:#17191d;text-decoration:underline}.primary-action:disabled{opacity:.6;cursor:wait}

@@ -93,16 +93,57 @@ app.post('/api/chat', async (req,res) => {
   }
 });
 
+let geminiImageModel = process.env.GEMINI_IMAGE_MODEL || null;
+async function pickGeminiImageModel() {
+  if (geminiImageModel) return geminiImageModel;
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers:{ 'x-goog-api-key':process.env.GEMINI_API_KEY } });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`Gemini ${r.status}: ${data.error?.message || 'cannot list models'}`);
+  const ok = (data.models || []).filter(m => /image/i.test(m.name) && !/imagen/i.test(m.name) && (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''));
+  if (!ok.length) throw new Error('No Gemini image model available for this API key');
+  geminiImageModel = ok.find(n => /flash/i.test(n)) || ok[0];
+  return geminiImageModel;
+}
+async function geminiImage(prompt) {
+  const model = await pickGeminiImageModel();
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method:'POST', headers:{ 'content-type':'application/json', 'x-goog-api-key':process.env.GEMINI_API_KEY },
+    body:JSON.stringify({ contents:[{ role:'user', parts:[{ text:prompt }] }], generationConfig:{ responseModalities:['TEXT','IMAGE'] } })
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`Gemini ${model} ${r.status}: ${data.error?.message || 'request failed'}`);
+  const part = (data.candidates?.[0]?.content?.parts || []).find(p => (p.inlineData || p.inline_data)?.data);
+  const inline = part && (part.inlineData || part.inline_data);
+  if (!inline) throw new Error('Gemini returned no image');
+  return `data:${inline.mimeType || inline.mime_type || 'image/png'};base64,${inline.data}`;
+}
+async function pollinationsImage(prompt) {
+  let last = 'unknown error';
+  for (let i = 0; i < 3; i++) {
+    const r = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true`, { signal: AbortSignal.timeout(60000) }).catch(e => ({ ok:false, status:0, statusText:e.message }));
+    if (r.ok && /^image\//.test(r.headers.get('content-type') || '')) return `data:${r.headers.get('content-type')};base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}`;
+    last = `${r.status} ${r.statusText || ''}`.trim();
+    await new Promise(ok => setTimeout(ok, 3000));
+  }
+  throw new Error(`Pollinations: ${last}`);
+}
 app.post('/api/images/generate', async (req,res) => {
-  if (!openai) return res.status(503).json({ error:'OPENAI_API_KEY is not configured.' });
   const { prompt, size='1024x1024' } = req.body || {};
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000) return res.status(400).json({ error:'A valid prompt is required.' });
-  try {
-    const result = await openai.images.generate({ model:'gpt-image-1', prompt, size, n:1 });
-    const item = result.data?.[0];
-    if (item?.b64_json) return res.json({ image:`data:image/png;base64,${item.b64_json}` });
-    return res.status(502).json({ error:'Image provider returned no image data.' });
-  } catch(e) { return res.status(502).json({ error:'Image generation failed.', detail:e.message }); }
+  const errors = [];
+  // Free path first when GEMINI_API_KEY is set, then free keyless fallback; OpenAI only if no Gemini key.
+  if (process.env.GEMINI_API_KEY) {
+    try { return res.json({ image: await geminiImage(prompt), provider:'gemini' }); } catch (e) { errors.push(e.message); }
+  } else if (openai) {
+    try {
+      const result = await openai.images.generate({ model:'gpt-image-1', prompt, size, n:1 });
+      const item = result.data?.[0];
+      if (item?.b64_json) return res.json({ image:`data:image/png;base64,${item.b64_json}`, provider:'openai' });
+    } catch (e) { errors.push(`OpenAI: ${e.message}`); }
+  }
+  try { return res.json({ image: await pollinationsImage(prompt), provider:'pollinations' }); } catch (e) { errors.push(e.message); }
+  console.error('image generation failed', errors);
+  return res.status(502).json({ error:'Gagal membuat gambar. Coba lagi sebentar.', detail:errors.join(' | ') });
 });
 
 app.post('/api/images/remove-background', upload.single('image'), async (req,res) => {
