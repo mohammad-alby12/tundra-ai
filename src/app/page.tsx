@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Plus, PanelLeftClose, PanelLeftOpen, Search, Image as ImageIcon, Globe, BrainCircuit, Paperclip, Code2, ShieldCheck, Sparkles, ChevronDown, X, Download, LogIn, LogOut, UserRound, FileArchive, Trash2, ExternalLink } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import Markdown from '@/components/Markdown';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
 type Msg = { role:'user'|'assistant'; content:string; model?:string };
@@ -95,7 +96,7 @@ export default function Home() {
           <button onClick={()=>{setWeb(true);setPrompt('Research the latest developments in artificial intelligence');}}><Globe/><b>Search the web</b><small>Find current information</small></button>
           <button onClick={()=>{setDeep(true);setPrompt('Help me solve this complex problem step by step: ');}}><BrainCircuit/><b>Deep thinking</b><small>Reason through hard tasks</small></button>
           <button onClick={()=>setModal('security')}><ShieldCheck/><b>Check a link</b><small>Inspect URL reputation</small></button>
-        </div></div>:<div className="messages">{messages.map((m,i)=><article className={`message ${m.role}`} key={i}><div className="message-avatar">{m.role==='assistant'?<Sparkles size={16}/>:<UserRound size={16}/>}</div><div className="message-body"><div className="message-name">{m.role==='assistant'?'TUNDRA AI': 'You'} {m.model&&<span>{m.model.toUpperCase()}</span>}</div><div className="message-content">{m.content.split(/(```[\s\S]*?```)/g).map((part,j)=>part.startsWith('```')?<pre key={j}><code>{part.replace(/^```[^\n]*\n?/,'').replace(/```$/,'')}</code></pre>:<p key={j}>{part}</p>)}</div></div></article>)}{busy&&<article className="message assistant"><div className="message-avatar"><Sparkles size={16}/></div><div className="typing"><i/><i/><i/> Thinking with {active.name}</div></article>}<div ref={bottomRef}/></div>}
+        </div></div>:<div className="messages">{messages.map((m,i)=><article className={`message ${m.role}`} key={i}><div className="message-avatar">{m.role==='assistant'?<Sparkles size={16}/>:<UserRound size={16}/>}</div><div className="message-body"><div className="message-name">{m.role==='assistant'?'TUNDRA AI': 'You'} {m.model&&<span>{m.model.toUpperCase()}</span>}</div><div className="message-content">{m.role==='assistant'?<Markdown text={m.content}/>:<p>{m.content}</p>}</div></div></article>)}{busy&&<article className="message assistant"><div className="message-avatar"><Sparkles size={16}/></div><div className="typing"><i/><i/><i/> Thinking with {active.name}</div></article>}<div ref={bottomRef}/></div>}
       </div>
       <div className="composer-wrap">
         {files.length>0&&<div className="file-chips">{files.map((f,i)=><span key={i}><FileArchive size={13}/>{f.name}<button onClick={()=>setFiles(v=>v.filter((_,j)=>j!==i))}><X size={12}/></button></span>)}</div>}
