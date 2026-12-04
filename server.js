@@ -20,11 +20,15 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null;
 const anthropic = process.env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }) : null;
 
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const useGemini = Boolean(process.env.GEMINI_API_KEY);
 const profiles = {
   infra: { provider: process.env.INFRA_PROVIDER || 'openai', model: process.env.INFRA_MODEL || 'gpt-4.1', fallback: 'anthropic', fallbackModel: 'claude-sonnet-4-5-20250929', system: 'You are INFRA, TUNDRA AI’s advanced reasoning and software engineering profile. Be rigorous, solve complex tasks carefully, and provide complete, correct implementations.' },
   verno: { provider: process.env.VERNO_PROVIDER || 'anthropic', model: process.env.VERNO_MODEL || 'claude-sonnet-4-5-20250929', fallback: 'openai', fallbackModel: 'gpt-4.1', system: 'You are VERNO, TUNDRA AI’s balanced general-purpose assistant. Be clear, useful, and accurate.' },
   indra: { provider: process.env.INDRA_PROVIDER || 'openai', model: process.env.INDRA_MODEL || 'gpt-4.1-mini', fallback: 'anthropic', fallbackModel: 'claude-3-5-haiku-latest', system: 'You are INDRA, TUNDRA AI’s fast and concise assistant for everyday tasks.' }
 };
+// Free mode: with GEMINI_API_KEY set, every profile uses Gemini (free tier), ignoring paid-provider settings.
+if (useGemini) for (const p of Object.values(profiles)) Object.assign(p, { provider:'gemini', model:GEMINI_MODEL, fallback:'gemini', fallbackModel:GEMINI_MODEL });
 
 function effortInstruction(effort) {
   return ({ low: 'Use a concise, efficient approach.', medium: 'Balance thoroughness and speed.', high: 'Analyze carefully and verify important details.', maximum: 'Use the most thorough reasoning available to this provider and model. Check edge cases and assumptions.' })[effort] || 'Balance thoroughness and speed.';
@@ -47,6 +51,16 @@ async function callProvider(provider, model, system, prompt, effort) {
   if (provider === 'anthropic' && anthropic) {
     const response = await anthropic.messages.create({ model, max_tokens: 8192, system, messages:[{ role:'user', content:prompt }] });
     return response.content.filter(x => x.type === 'text').map(x => x.text).join('\n');
+  }
+  if (provider === 'gemini' && process.env.GEMINI_API_KEY) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method:'POST',
+      headers:{ 'content-type':'application/json', 'x-goog-api-key':process.env.GEMINI_API_KEY },
+      body:JSON.stringify({ systemInstruction:{ parts:[{ text:system }] }, contents:[{ role:'user', parts:[{ text:prompt }] }] })
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`Gemini ${r.status}: ${data.error?.message || 'request failed'}`);
+    return (data.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('') || 'No text response returned.';
   }
   throw new Error(`${provider} provider is not configured`);
 }
