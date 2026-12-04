@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Plus, PanelLeftClose, PanelLeftOpen, Search, Image as ImageIcon, Globe, BrainCircuit, Paperclip, Code2, ShieldCheck, Sparkles, ChevronDown, X, Download, LogIn, LogOut, UserRound, FileArchive, Trash2, ExternalLink } from 'lucide-react';
+import { ArrowUp, Plus, PanelLeftClose, PanelLeftOpen, Search, Image as ImageIcon, Globe, BrainCircuit, Paperclip, Code2, ShieldCheck, Sparkles, ChevronDown, X, Download, LogIn, LogOut, UserRound, FileArchive, Trash2, ExternalLink, Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import Markdown from '@/components/Markdown';
 
@@ -25,6 +25,9 @@ export default function Home() {
   const [authEmail,setAuthEmail] = useState('');
   const [authPassword,setAuthPassword] = useState('');
   const [authMode,setAuthMode] = useState<'login'|'signup'>('login');
+  const [authBusy,setAuthBusy] = useState<''|'email'|'google'>('');
+  const [authMsg,setAuthMsg] = useState<{type:'error'|'ok';text:string}|null>(null);
+  const [showPw,setShowPw] = useState(false);
   const [toast,setToast] = useState('');
   const [history,setHistory] = useState<Msg[][]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -59,8 +62,26 @@ export default function Home() {
       if(modal==='remove') { const f=fileRef.current?.files?.[0]; if(!f) throw new Error('Pilih gambar terlebih dahulu'); const fd=new FormData(); fd.append('image',f); const r=await fetch(`${API}/api/images/remove-background`,{method:'POST',body:fd}); if(!r.ok) throw new Error((await r.json()).error); const blob=await r.blob(); setToolResult({image:URL.createObjectURL(blob)}); }
     } catch(e:any){setToolResult({error:e.message});}
   }
-  async function authAction(){ if(!supabase){notify('Isi konfigurasi Supabase terlebih dahulu');return;} const fn=authMode==='login'?supabase.auth.signInWithPassword({email:authEmail,password:authPassword}):supabase.auth.signUp({email:authEmail,password:authPassword}); const {error}=await fn; if(error) notify(error.message); else {setModal(null);notify(authMode==='login'?'Berhasil masuk':'Periksa email untuk konfirmasi');} }
-  async function google(){ if(!supabase){notify('Isi konfigurasi Supabase terlebih dahulu');return;} const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}}); if(error) notify(error.message); }
+  function openAuth(mode:'login'|'signup'='login'){ setAuthMode(mode); setAuthMsg(null); setShowPw(false); setModal('auth'); }
+  async function authAction(e?:React.FormEvent){
+    e?.preventDefault(); setAuthMsg(null);
+    if(!supabase){ setAuthMsg({type:'error',text:'Login belum dikonfigurasi (Supabase belum diisi).'}); return; }
+    if(!authEmail.trim()||!authPassword){ setAuthMsg({type:'error',text:'Isi email dan password dulu.'}); return; }
+    if(authMode==='signup'&&authPassword.length<6){ setAuthMsg({type:'error',text:'Password minimal 6 karakter.'}); return; }
+    setAuthBusy('email');
+    const {data,error}=authMode==='login'?await supabase.auth.signInWithPassword({email:authEmail.trim(),password:authPassword}):await supabase.auth.signUp({email:authEmail.trim(),password:authPassword});
+    setAuthBusy('');
+    if(error){ setAuthMsg({type:'error',text:error.message==='Invalid login credentials'?'Email atau password salah.':error.message}); return; }
+    if(authMode==='signup'&&!data.session){ setAuthMsg({type:'ok',text:'Akun dibuat. Cek email kamu dan klik link konfirmasi, lalu login.'}); return; }
+    setModal(null); setAuthPassword(''); notify(authMode==='login'?'Berhasil masuk':'Akun berhasil dibuat');
+  }
+  async function google(){
+    setAuthMsg(null);
+    if(!supabase){ setAuthMsg({type:'error',text:'Login belum dikonfigurasi (Supabase belum diisi).'}); return; }
+    setAuthBusy('google');
+    const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}});
+    if(error){ setAuthBusy(''); setAuthMsg({type:'error',text:error.message}); }
+  }
   async function downloadZip() {
     const code=messages.filter(m=>m.role==='assistant').at(-1)?.content || '';
     const match=code.match(/```(?:\w+)?\s*([\s\S]*?)```/);
@@ -82,13 +103,13 @@ export default function Home() {
       {history.map((h,i)=><button className="history-item" key={i} onClick={()=>setMessages(h)}>{h.find(x=>x.role==='user')?.content.slice(0,28)||'Conversation'}</button>)}
       <div className="side-bottom">
         <div className="plan-card"><div className="plan-icon"><Sparkles size={16}/></div><div><b>TUNDRA workspace</b><small>Multi-model intelligence</small></div></div>
-        {user?<button className="profile" onClick={()=>supabase?.auth.signOut()}><div className="avatar">{(user.email||'U')[0].toUpperCase()}</div><span>{user.email}</span><LogOut size={16}/></button>:<button className="profile" onClick={()=>setModal('auth')}><div className="avatar"><UserRound size={16}/></div><span>Guest workspace</span><LogIn size={16}/></button>}
+        {user?<button className="profile" onClick={()=>supabase?.auth.signOut()}><div className="avatar">{(user.email||'U')[0].toUpperCase()}</div><span>{user.email}</span><LogOut size={16}/></button>:<button className="profile" onClick={()=>openAuth('login')}><div className="avatar"><UserRound size={16}/></div><span>Guest workspace</span><LogIn size={16}/></button>}
       </div>
     </aside>
     <section className="main-panel">
       <header className="topbar">
         <div className="top-left">{!sidebar&&<button className="icon-btn" onClick={()=>setSidebar(true)}><PanelLeftOpen size={18}/></button>}<div className="model-select"><select value={model} onChange={e=>{const v=e.target.value as any;setModel(v);setEffort(models.find(x=>x.id===v)!.effort);}}>{models.map(m=><option key={m.id} value={m.id}>{m.name} · {m.desc}</option>)}</select><ChevronDown size={14}/></div><span className="status-dot"/></div>
-        <div className="top-actions"><button className="top-link" onClick={()=>setModal('preview')}>Web preview</button>{user?<button className="login-btn" onClick={()=>supabase?.auth.signOut()}>Sign out</button>:<button className="login-btn" onClick={()=>setModal('auth')}>Log in</button>}</div>
+        <div className="top-actions"><button className="top-link" onClick={()=>setModal('preview')}>Web preview</button>{user?<button className="login-btn" onClick={()=>supabase?.auth.signOut()}>Sign out</button>:<button className="login-btn" onClick={()=>openAuth('login')}>Log in</button>}</div>
       </header>
       <div className="chat-scroll">
         {messages.length===0?<div className="welcome"><div className="welcome-symbol"><Sparkles size={26}/></div><div className="eyebrow">TUNDRA AI WORKSPACE</div><h1>What can I help you<br/><span>create today?</span></h1><p>Think deeper. Build faster. Explore further.</p><div className="suggestions">
@@ -116,8 +137,23 @@ export default function Home() {
       </div>
     </section>
     {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget){setModal(null);setToolResult(null);}}}><div className="modal">
-      <div className="modal-head"><div><b>{modal==='image'?'Image generation':modal==='remove'?'Background remover':modal==='security'?'Link security':modal==='preview'?'Web preview':'Your TUNDRA account'}</b><small>{modal==='security'?'Check a URL against Google Safe Browsing':modal==='preview'?'Preview a public website in a sandboxed frame':'TUNDRA AI tools'}</small></div><button className="icon-btn" onClick={()=>{setModal(null);setToolResult(null);}}><X size={18}/></button></div>
-      {modal==='auth'?<div className="modal-content"><div className="auth-tabs"><button className={authMode==='login'?'chosen':''} onClick={()=>setAuthMode('login')}>Log in</button><button className={authMode==='signup'?'chosen':''} onClick={()=>setAuthMode('signup')}>Create account</button></div><input placeholder="Email address" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/><input placeholder="Password" type="password" value={authPassword} onChange={e=>setAuthPassword(e.target.value)}/><button className="primary-action" onClick={authAction}>{authMode==='login'?'Log in':'Create account'}</button><div className="or">OR</div><button className="secondary-action" onClick={google}>Continue with Google</button></div>
+      {modal!=='auth'&&<div className="modal-head"><div><b>{modal==='image'?'Image generation':modal==='remove'?'Background remover':modal==='security'?'Link security':modal==='preview'?'Web preview':'Your TUNDRA account'}</b><small>{modal==='security'?'Check a URL against Google Safe Browsing':modal==='preview'?'Preview a public website in a sandboxed frame':'TUNDRA AI tools'}</small></div><button className="icon-btn" onClick={()=>{setModal(null);setToolResult(null);}}><X size={18}/></button></div>}
+      {modal==='auth'?<form className="auth" onSubmit={authAction}>
+        <button type="button" className="auth-close icon-btn" onClick={()=>setModal(null)} aria-label="Tutup"><X size={18}/></button>
+        <div className="auth-logo"><Sparkles size={22}/></div>
+        <h2>{authMode==='login'?'Selamat datang kembali':'Buat akun TUNDRA'}</h2>
+        <p className="auth-sub">{authMode==='login'?'Masuk untuk menyimpan dan melanjutkan chat kamu.':'Gratis. Daftar dalam beberapa detik.'}</p>
+        <button type="button" className="google-btn" onClick={google} disabled={!!authBusy}>
+          {authBusy==='google'?<Loader2 size={18} className="spin"/>:<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>}
+          Lanjutkan dengan Google
+        </button>
+        <div className="auth-divider"><span>atau pakai email</span></div>
+        <label className="field"><span>Email</span><div className="field-box"><Mail size={16}/><input type="email" autoComplete="email" placeholder="nama@email.com" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/></div></label>
+        <label className="field"><span>Password</span><div className="field-box"><Lock size={16}/><input type={showPw?'text':'password'} autoComplete={authMode==='login'?'current-password':'new-password'} placeholder={authMode==='login'?'Password kamu':'Minimal 6 karakter'} value={authPassword} onChange={e=>setAuthPassword(e.target.value)}/><button type="button" className="eye" onClick={()=>setShowPw(v=>!v)} aria-label={showPw?'Sembunyikan password':'Tampilkan password'}>{showPw?<EyeOff size={16}/>:<Eye size={16}/>}</button></div></label>
+        {authMsg&&<div className={`auth-msg ${authMsg.type}`} role="alert">{authMsg.text}</div>}
+        <button type="submit" className="primary-action auth-submit" disabled={!!authBusy}>{authBusy==='email'?<Loader2 size={16} className="spin"/>:null}{authMode==='login'?'Masuk':'Buat akun'}</button>
+        <p className="auth-switch">{authMode==='login'?'Belum punya akun?':'Sudah punya akun?'} <button type="button" onClick={()=>{setAuthMode(authMode==='login'?'signup':'login');setAuthMsg(null);}}>{authMode==='login'?'Daftar':'Masuk'}</button></p>
+      </form>
       :modal==='preview'?<div className="modal-content"><input placeholder="https://example.com" value={toolInput} onChange={e=>setToolInput(e.target.value)}/><p className="helper">Some websites block embedding. Only preview sites you trust.</p><button className="primary-action" onClick={()=>setToolResult({preview:true})}>Load preview</button>{toolResult?.preview&&<iframe className="preview-frame" sandbox="allow-scripts allow-forms allow-same-origin" src={toolInput.startsWith('https://')||toolInput.startsWith('http://')?toolInput:undefined} title="Website preview"/>}</div>
       :<div className="modal-content">{modal==='remove'?<input type="file" accept="image/*" ref={fileRef}/>:<input placeholder={modal==='image'?'Describe the image you want to create':'Paste URL to check'} value={toolInput} onChange={e=>setToolInput(e.target.value)}/>}<button className="primary-action" onClick={runTool}>{modal==='image'?'Generate image':modal==='remove'?'Remove background':'Check URL'}</button>{toolResult&&<div className="tool-result">{toolResult.error?<p className="error">{toolResult.error}</p>:toolResult.image?<img src={toolResult.image} alt="Tool output"/>:toolResult.verdict?<><b className={toolResult.safe?'safe':'unsafe'}>{toolResult.safe?'No known threat detected':'Potential threat detected'}</b><p>{toolResult.note}</p></>:null}</div>}</div>}
     </div></div>}
